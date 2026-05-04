@@ -1,0 +1,1373 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>STAR BREACH</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { background: #0a0a1a; display: flex; justify-content: center; align-items: center; height: 100vh; font-family: monospace; overflow: hidden; }
+canvas { border: 2px solid #333; image-rendering: pixelated; image-rendering: crisp-edges; }
+</style>
+</head>
+<body>
+<canvas id="game" width="800" height="500"></canvas>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// Audio System - Procedural synth music
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx = null;
+let musicPlaying = false;
+let musicNodes = [];
+
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new AudioCtx();
+}
+
+function stopMusic() {
+  musicNodes.forEach(n => { try { n.stop(); } catch(e) {} try { n.disconnect(); } catch(e) {} });
+  musicNodes = [];
+  musicPlaying = false;
+}
+
+function playMusic(type) {
+  if (!audioCtx) return;
+  stopMusic();
+  musicPlaying = true;
+
+  const masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.3;
+  masterGain.connect(audioCtx.destination);
+
+  if (type === 'title') {
+    // Ambient pad with slow arpeggio
+    const notes = [130.81, 164.81, 196.00, 261.63]; // C3, E3, G3, C4
+    const pad = audioCtx.createOscillator();
+    const padGain = audioCtx.createGain();
+    pad.type = 'sine';
+    pad.frequency.value = 65.41; // C2 drone
+    padGain.gain.value = 0.4;
+    pad.connect(padGain);
+    padGain.connect(masterGain);
+    pad.start();
+    musicNodes.push(pad);
+
+    // Slow arpeggio
+    function titleArp() {
+      if (!musicPlaying) return;
+      notes.forEach((note, i) => {
+        const osc = audioCtx.createOscillator();
+        const env = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = note;
+        env.gain.value = 0;
+        env.gain.setValueAtTime(0, audioCtx.currentTime + i * 0.5);
+        env.gain.linearRampToValueAtTime(0.15, audioCtx.currentTime + i * 0.5 + 0.05);
+        env.gain.linearRampToValueAtTime(0, audioCtx.currentTime + i * 0.5 + 0.4);
+        osc.connect(env);
+        env.connect(masterGain);
+        osc.start(audioCtx.currentTime + i * 0.5);
+        osc.stop(audioCtx.currentTime + i * 0.5 + 0.5);
+      });
+      setTimeout(titleArp, 2500);
+    }
+    titleArp();
+
+  } else if (type === 'boss1') {
+    // Medium tempo synth bass + lead
+    const bpm = 120;
+    const beatLen = 60 / bpm;
+    const bassNotes = [55, 55, 65.41, 73.42]; // A1, A1, C2, D2
+
+    function boss1Loop() {
+      if (!musicPlaying) return;
+      const now = audioCtx.currentTime;
+
+      // Bass sequence
+      bassNotes.forEach((note, i) => {
+        const osc = audioCtx.createOscillator();
+        const env = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.value = note;
+        env.gain.value = 0;
+        env.gain.setValueAtTime(0.2, now + i * beatLen);
+        env.gain.linearRampToValueAtTime(0, now + i * beatLen + beatLen * 0.8);
+        osc.connect(env);
+        env.connect(masterGain);
+        osc.start(now + i * beatLen);
+        osc.stop(now + (i + 1) * beatLen);
+      });
+
+      // Hi-hat pattern
+      for (let i = 0; i < 8; i++) {
+        const noise = audioCtx.createOscillator();
+        const nEnv = audioCtx.createGain();
+        noise.type = 'square';
+        noise.frequency.value = 800 + Math.random() * 2000;
+        nEnv.gain.value = 0;
+        nEnv.gain.setValueAtTime(0.06, now + i * beatLen * 0.5);
+        nEnv.gain.linearRampToValueAtTime(0, now + i * beatLen * 0.5 + 0.05);
+        noise.connect(nEnv);
+        nEnv.connect(masterGain);
+        noise.start(now + i * beatLen * 0.5);
+        noise.stop(now + i * beatLen * 0.5 + 0.06);
+      }
+
+      setTimeout(boss1Loop, bassNotes.length * beatLen * 1000);
+    }
+    boss1Loop();
+
+  } else if (type === 'boss2') {
+    // Faster, more eerie
+    const bpm = 140;
+    const beatLen = 60 / bpm;
+    const bassNotes = [73.42, 69.30, 61.74, 55]; // D2, C#2, B1, A1
+
+    function boss2Loop() {
+      if (!musicPlaying) return;
+      const now = audioCtx.currentTime;
+
+      bassNotes.forEach((note, i) => {
+        const osc = audioCtx.createOscillator();
+        const env = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.value = note;
+        env.gain.value = 0;
+        env.gain.setValueAtTime(0.18, now + i * beatLen);
+        env.gain.linearRampToValueAtTime(0, now + i * beatLen + beatLen * 0.7);
+        osc.connect(env);
+        env.connect(masterGain);
+        osc.start(now + i * beatLen);
+        osc.stop(now + (i + 1) * beatLen);
+      });
+
+      // Eerie lead
+      const leadNotes = [440, 466.16, 440, 392];
+      leadNotes.forEach((note, i) => {
+        const osc = audioCtx.createOscillator();
+        const env = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = note;
+        env.gain.value = 0;
+        env.gain.setValueAtTime(0.08, now + i * beatLen + beatLen * 0.5);
+        env.gain.linearRampToValueAtTime(0, now + i * beatLen + beatLen * 1.2);
+        osc.connect(env);
+        env.connect(masterGain);
+        osc.start(now + i * beatLen);
+        osc.stop(now + (i + 1) * beatLen + beatLen * 0.5);
+      });
+
+      // Fast hi-hats
+      for (let i = 0; i < 8; i++) {
+        const noise = audioCtx.createOscillator();
+        const nEnv = audioCtx.createGain();
+        noise.type = 'square';
+        noise.frequency.value = 1000 + Math.random() * 3000;
+        nEnv.gain.value = 0;
+        nEnv.gain.setValueAtTime(0.05, now + i * beatLen * 0.5);
+        nEnv.gain.linearRampToValueAtTime(0, now + i * beatLen * 0.5 + 0.04);
+        noise.connect(nEnv);
+        nEnv.connect(masterGain);
+        noise.start(now + i * beatLen * 0.5);
+        noise.stop(now + i * beatLen * 0.5 + 0.05);
+      }
+
+      setTimeout(boss2Loop, bassNotes.length * beatLen * 1000);
+    }
+    boss2Loop();
+
+  } else if (type === 'boss3') {
+    // Intense, fast, chaotic
+    const bpm = 160;
+    const beatLen = 60 / bpm;
+    const bassNotes = [55, 58.27, 61.74, 65.41, 61.74, 58.27]; // A1 rising/falling
+
+    function boss3Loop() {
+      if (!musicPlaying) return;
+      const now = audioCtx.currentTime;
+
+      bassNotes.forEach((note, i) => {
+        const osc = audioCtx.createOscillator();
+        const env = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.value = note;
+        env.gain.value = 0;
+        env.gain.setValueAtTime(0.2, now + i * beatLen);
+        env.gain.linearRampToValueAtTime(0.05, now + i * beatLen + beatLen * 0.6);
+        osc.connect(env);
+        env.connect(masterGain);
+        osc.start(now + i * beatLen);
+        osc.stop(now + (i + 1) * beatLen);
+      });
+
+      // Aggressive lead
+      const leadNotes = [220, 277.18, 329.63, 369.99, 329.63, 277.18];
+      leadNotes.forEach((note, i) => {
+        const osc = audioCtx.createOscillator();
+        const env = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.value = note;
+        env.gain.value = 0;
+        env.gain.setValueAtTime(0.07, now + i * beatLen);
+        env.gain.linearRampToValueAtTime(0, now + i * beatLen + beatLen * 0.8);
+        osc.connect(env);
+        env.connect(masterGain);
+        osc.start(now + i * beatLen);
+        osc.stop(now + (i + 1) * beatLen);
+      });
+
+      // Rapid hi-hats
+      for (let i = 0; i < 12; i++) {
+        const noise = audioCtx.createOscillator();
+        const nEnv = audioCtx.createGain();
+        noise.type = 'square';
+        noise.frequency.value = 1200 + Math.random() * 3000;
+        nEnv.gain.value = 0;
+        nEnv.gain.setValueAtTime(0.05, now + i * beatLen * 0.5);
+        nEnv.gain.linearRampToValueAtTime(0, now + i * beatLen * 0.5 + 0.03);
+        noise.connect(nEnv);
+        nEnv.connect(masterGain);
+        noise.start(now + i * beatLen * 0.5);
+        noise.stop(now + i * beatLen * 0.5 + 0.04);
+      }
+
+      setTimeout(boss3Loop, bassNotes.length * beatLen * 1000);
+    }
+    boss3Loop();
+  }
+}
+
+// Game State
+let gameState = 'title'; // title, charSelect, weaponSelect, fight, victory, defeat, gameWin
+let selectedChar = null;
+let selectedWeapon = null;
+let currentBoss = 0;
+let keys = {};
+let particles = [];
+let shakeTimer = 0;
+let shakeIntensity = 0;
+
+// Input
+window.addEventListener('keydown', e => { keys[e.key.toLowerCase()] = true; e.preventDefault(); });
+window.addEventListener('keyup', e => { keys[e.key.toLowerCase()] = false; });
+
+// Characters
+const characters = [
+  {
+    name: 'VEX', role: 'Speed Fighter', color: '#00ffcc',
+    hp: 80, maxHp: 80, speed: 5, jumpPower: -14,
+    moves: ['Slash Combo', 'Dash Strike', 'Blade Spin'],
+    dodgeType: 'dash',
+    width: 32, height: 48
+  },
+  {
+    name: 'KIRA', role: 'Gunner', color: '#ff66aa',
+    hp: 100, maxHp: 100, speed: 3.5, jumpPower: -12,
+    moves: ['Rapid Fire', 'Charged Shot', 'Grenade Toss'],
+    dodgeType: 'roll',
+    width: 32, height: 48
+  },
+  {
+    name: 'TITAN', role: 'Heavy Tank', color: '#ffaa00',
+    hp: 150, maxHp: 150, speed: 2.5, jumpPower: -11,
+    moves: ['Ground Slam', 'Shield Bash', 'Rocket Punch'],
+    dodgeType: 'shield',
+    width: 40, height: 56
+  }
+];
+
+// Weapons
+const weapons = [
+  { name: 'Plasma Blade', color: '#ff4400', desc: 'Burn damage over time', effect: 'burn' },
+  { name: 'Cryo Cannon', color: '#44ccff', desc: 'Slows boss on hit', effect: 'slow' },
+  { name: 'Tesla Coil', color: '#ffff00', desc: 'Chain lightning hits', effect: 'chain' },
+  { name: 'Void Gauntlet', color: '#aa00ff', desc: 'Steals health on hit', effect: 'lifesteal' }
+];
+
+// Bosses
+const bossTemplates = [
+  {
+    name: 'SCRAPJAW', subtitle: 'Junkyard Mech',
+    hp: 300, maxHp: 300, color: '#886633',
+    width: 80, height: 90, speed: 1.5,
+    attacks: ['claw', 'junk_toss', 'ground_pound'],
+    arena: { bg: '#1a1a0a', ground: '#554422', accent: '#886633' }
+  },
+  {
+    name: 'NEUROVEX', subtitle: 'Psychic Alien',
+    hp: 400, maxHp: 400, color: '#9933ff',
+    width: 64, height: 80, speed: 2.5,
+    attacks: ['mind_blast', 'teleport_strike', 'psychic_wave'],
+    arena: { bg: '#0a0a2a', ground: '#222244', accent: '#6633aa' }
+  },
+  {
+    name: 'OMEGA CORE', subtitle: 'AI War Machine',
+    hp: 550, maxHp: 550, color: '#ff3333',
+    width: 100, height: 100, speed: 1,
+    attacks: ['laser_sweep', 'missile_barrage', 'shield_drones'],
+    arena: { bg: '#1a0a0a', ground: '#332222', accent: '#aa3333' }
+  }
+];
+
+// Player object
+let player = null;
+let boss = null;
+let projectiles = [];
+let bossProjectiles = [];
+let drones = [];
+
+function resetPlayer() {
+  const c = characters[selectedChar];
+  player = {
+    x: 100, y: 400 - c.height,
+    vx: 0, vy: 0,
+    width: c.width, height: c.height,
+    hp: c.maxHp, maxHp: c.maxHp,
+    grounded: false,
+    attacking: false, attackTimer: 0, attackCooldown: 0,
+    specialIndex: 0, specialCooldown: 0,
+    dodging: false, dodgeTimer: 0, dodgeCooldown: 0,
+    invincible: 0,
+    facingRight: true,
+    animFrame: 0, animTimer: 0,
+    burnDamage: 0, slowTimer: 0
+  };
+}
+
+function resetBoss() {
+  const b = bossTemplates[currentBoss];
+  boss = {
+    x: 600, y: 400 - b.height,
+    vx: 0, vy: 0,
+    width: b.width, height: b.height,
+    hp: b.maxHp, maxHp: b.maxHp,
+    phase: 1,
+    attacking: false, attackTimer: 0,
+    attackCooldown: 60,
+    currentAttack: null,
+    telegraphing: false, telegraphTimer: 0,
+    stunTimer: 0,
+    burnTimer: 0, burnDamage: 0,
+    slowTimer: 0,
+    speed: b.speed,
+    animFrame: 0, animTimer: 0
+  };
+  projectiles = [];
+  bossProjectiles = [];
+  drones = [];
+}
+
+// Title screen selector
+let menuSelection = 0;
+let charSelection = 0;
+let weaponSelection = 0;
+
+// Drawing helpers
+function drawPixelRect(x, y, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.floor(x), Math.floor(y), w, h);
+}
+
+function drawPixelText(text, x, y, color, size) {
+  ctx.fillStyle = color;
+  ctx.font = `${size || 16}px monospace`;
+  ctx.fillText(text, x, y);
+}
+
+function drawPixelTextCenter(text, y, color, size) {
+  ctx.fillStyle = color;
+  ctx.font = `${size || 16}px monospace`;
+  const w = ctx.measureText(text).width;
+  ctx.fillText(text, (800 - w) / 2, y);
+}
+
+// Particle system
+function spawnParticles(x, y, color, count, spread) {
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x, y,
+      vx: (Math.random() - 0.5) * spread,
+      vy: (Math.random() - 0.5) * spread - 2,
+      life: 20 + Math.random() * 20,
+      color, size: 2 + Math.random() * 3
+    });
+  }
+}
+
+function updateParticles() {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.15;
+    p.life--;
+    p.size *= 0.95;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+function drawParticles() {
+  particles.forEach(p => {
+    ctx.globalAlpha = p.life / 40;
+    drawPixelRect(p.x, p.y, p.size, p.size, p.color);
+  });
+  ctx.globalAlpha = 1;
+}
+
+// Screen shake
+function shake(intensity, duration) {
+  shakeIntensity = intensity;
+  shakeTimer = duration;
+}
+
+// Collision
+function rectsOverlap(a, b) {
+  return a.x < b.x + b.width && a.x + a.width > b.x &&
+         a.y < b.y + b.height && a.y + a.height > b.y;
+}
+
+// TITLE SCREEN
+let lastMusicState = '';
+function updateTitle() {
+  if (keys['enter'] || keys['z']) {
+    initAudio();
+    gameState = 'charSelect';
+    keys['enter'] = false;
+    keys['z'] = false;
+  }
+  if (lastMusicState !== 'title') { lastMusicState = 'title'; if (audioCtx) playMusic('title'); }
+}
+
+function drawTitle() {
+  // Starfield background
+  ctx.fillStyle = '#0a0a1a';
+  ctx.fillRect(0, 0, 800, 500);
+  for (let i = 0; i < 50; i++) {
+    const sx = (i * 137 + Math.sin(Date.now() / 2000 + i) * 20) % 800;
+    const sy = (i * 89 + Math.cos(Date.now() / 3000 + i) * 10) % 500;
+    ctx.fillStyle = `rgba(255,255,255,${0.3 + Math.random() * 0.5})`;
+    ctx.fillRect(sx, sy, 2, 2);
+  }
+
+  // Title
+  drawPixelTextCenter('STAR BREACH', 180, '#00ffcc', 48);
+  drawPixelTextCenter('A Sci-Fi Boss Fighter', 220, '#888', 16);
+
+  // Flashing prompt
+  if (Math.floor(Date.now() / 500) % 2 === 0) {
+    drawPixelTextCenter('Press Z or ENTER to Start', 350, '#fff', 20);
+  }
+
+  drawPixelTextCenter('Controls: Arrows=Move  Z=Attack  X=Special  C=Dodge', 450, '#666', 14);
+  drawPixelTextCenter('WASD also works for movement', 470, '#555', 12);
+}
+
+// CHARACTER SELECT
+function updateCharSelect() {
+  if (keys['arrowleft'] || keys['a']) { charSelection = (charSelection + 2) % 3; keys['arrowleft'] = false; keys['a'] = false; }
+  if (keys['arrowright'] || keys['d']) { charSelection = (charSelection + 1) % 3; keys['arrowright'] = false; keys['d'] = false; }
+  if (keys['z'] || keys['enter']) { selectedChar = charSelection; gameState = 'weaponSelect'; keys['z'] = false; keys['enter'] = false; }
+}
+
+function drawCharSelect() {
+  ctx.fillStyle = '#0a0a1a';
+  ctx.fillRect(0, 0, 800, 500);
+  drawPixelTextCenter('CHOOSE YOUR FIGHTER', 60, '#fff', 28);
+
+  for (let i = 0; i < 3; i++) {
+    const c = characters[i];
+    const bx = 120 + i * 220;
+    const by = 100;
+    const selected = i === charSelection;
+
+    // Card
+    drawPixelRect(bx, by, 180, 300, selected ? '#222' : '#111');
+    if (selected) {
+      drawPixelRect(bx - 2, by - 2, 184, 304, c.color);
+      drawPixelRect(bx, by, 180, 300, '#222');
+    }
+
+    // Character sprite (simple pixel art)
+    drawCharacterSprite(bx + 70, by + 60, i, 2);
+
+    // Info
+    drawPixelText(c.name, bx + 20, by + 170, c.color, 20);
+    drawPixelText(c.role, bx + 20, by + 190, '#888', 12);
+    drawPixelText(`HP: ${c.maxHp}`, bx + 20, by + 220, '#fff', 12);
+    drawPixelText(`SPD: ${c.speed}`, bx + 20, by + 240, '#fff', 12);
+    drawPixelText('Moves:', bx + 20, by + 265, '#aaa', 11);
+    c.moves.forEach((m, j) => {
+      drawPixelText(`- ${m}`, bx + 20, by + 280 + j * 14, '#ccc', 11);
+    });
+  }
+
+  drawPixelTextCenter('< Arrow Keys to Select, Z to Confirm >', 440, '#666', 14);
+}
+
+function drawCharacterSprite(x, y, charIndex, scale) {
+  const s = scale || 1;
+  const c = characters[charIndex];
+
+  // Simple pixel character representations
+  if (charIndex === 0) { // Vex - sleek, angular
+    drawPixelRect(x, y, 8*s, 8*s, c.color); // head
+    drawPixelRect(x-2*s, y+8*s, 12*s, 14*s, '#006655'); // body
+    drawPixelRect(x+10*s, y+10*s, 8*s, 3*s, c.color); // arm blade
+    drawPixelRect(x+1*s, y+22*s, 4*s, 10*s, '#004433'); // legs
+    drawPixelRect(x+7*s, y+22*s, 4*s, 10*s, '#004433');
+  } else if (charIndex === 1) { // Kira - has a gun
+    drawPixelRect(x, y, 8*s, 8*s, c.color); // head
+    drawPixelRect(x-1*s, y+8*s, 10*s, 14*s, '#882255'); // body
+    drawPixelRect(x+9*s, y+12*s, 10*s, 4*s, '#666'); // gun
+    drawPixelRect(x+17*s, y+11*s, 4*s, 6*s, '#888'); // gun barrel
+    drawPixelRect(x+1*s, y+22*s, 4*s, 10*s, '#661144'); // legs
+    drawPixelRect(x+5*s, y+22*s, 4*s, 10*s, '#661144');
+  } else { // Titan - big and bulky
+    drawPixelRect(x-2*s, y, 12*s, 10*s, c.color); // head (bigger)
+    drawPixelRect(x-6*s, y+10*s, 20*s, 18*s, '#885500'); // body (wide)
+    drawPixelRect(x-10*s, y+12*s, 6*s, 12*s, '#aa7700'); // shield arm
+    drawPixelRect(x+14*s, y+12*s, 6*s, 10*s, '#aa7700'); // fist
+    drawPixelRect(x-2*s, y+28*s, 6*s, 10*s, '#664400'); // legs
+    drawPixelRect(x+6*s, y+28*s, 6*s, 10*s, '#664400');
+  }
+}
+
+// WEAPON SELECT
+function updateWeaponSelect() {
+  if (keys['arrowleft'] || keys['a']) { weaponSelection = (weaponSelection + 3) % 4; keys['arrowleft'] = false; keys['a'] = false; }
+  if (keys['arrowright'] || keys['d']) { weaponSelection = (weaponSelection + 1) % 4; keys['arrowright'] = false; keys['d'] = false; }
+  if (keys['z'] || keys['enter']) {
+    selectedWeapon = weaponSelection;
+    gameState = 'fight';
+    resetPlayer();
+    resetBoss();
+    const bossMusic = ['boss1', 'boss2', 'boss3'][currentBoss];
+    lastMusicState = bossMusic;
+    playMusic(bossMusic);
+    keys['z'] = false;
+    keys['enter'] = false;
+  }
+}
+
+function drawWeaponSelect() {
+  ctx.fillStyle = '#0a0a1a';
+  ctx.fillRect(0, 0, 800, 500);
+  drawPixelTextCenter('CHOOSE YOUR WEAPON', 60, '#fff', 28);
+
+  const c = characters[selectedChar];
+  drawPixelText(`Fighter: ${c.name}`, 30, 480, c.color, 14);
+
+  for (let i = 0; i < 4; i++) {
+    const w = weapons[i];
+    const bx = 60 + i * 180;
+    const by = 120;
+    const selected = i === weaponSelection;
+
+    drawPixelRect(bx, by, 160, 250, selected ? '#222' : '#111');
+    if (selected) {
+      drawPixelRect(bx - 2, by - 2, 164, 254, w.color);
+      drawPixelRect(bx, by, 160, 250, '#222');
+    }
+
+    // Weapon icon
+    drawWeaponIcon(bx + 60, by + 40, i, 3);
+
+    drawPixelText(w.name, bx + 15, by + 130, w.color, 14);
+    drawPixelText(w.desc, bx + 15, by + 155, '#aaa', 11);
+  }
+
+  drawPixelTextCenter('< Arrow Keys to Select, Z to Confirm >', 420, '#666', 14);
+}
+
+function drawWeaponIcon(x, y, weaponIndex, scale) {
+  const s = scale;
+  const w = weapons[weaponIndex];
+  if (weaponIndex === 0) { // Plasma Blade
+    drawPixelRect(x, y, 3*s, 16*s, w.color);
+    drawPixelRect(x-1*s, y+16*s, 5*s, 4*s, '#888');
+  } else if (weaponIndex === 1) { // Cryo Cannon
+    drawPixelRect(x, y+4*s, 14*s, 6*s, w.color);
+    drawPixelRect(x-3*s, y+2*s, 6*s, 10*s, '#2288aa');
+  } else if (weaponIndex === 2) { // Tesla Coil
+    drawPixelRect(x+2*s, y, 4*s, 14*s, w.color);
+    drawPixelRect(x, y+3*s, 8*s, 3*s, '#cccc00');
+    drawPixelRect(x, y+8*s, 8*s, 3*s, '#cccc00');
+  } else { // Void Gauntlet
+    drawPixelRect(x, y+4*s, 8*s, 10*s, w.color);
+    drawPixelRect(x-2*s, y+8*s, 12*s, 6*s, '#7700aa');
+    drawPixelRect(x+1*s, y, 2*s, 6*s, '#aa00ff');
+    drawPixelRect(x+5*s, y, 2*s, 6*s, '#aa00ff');
+  }
+}
+
+// FIGHT
+const GROUND_Y = 400;
+const GRAVITY = 0.6;
+
+function updateFight() {
+  if (!player || !boss) return;
+
+  // Player movement
+  let moveX = 0;
+  if ((keys['arrowleft'] || keys['a']) && !player.dodging) moveX = -1;
+  if ((keys['arrowright'] || keys['d']) && !player.dodging) moveX = 1;
+
+  const c = characters[selectedChar];
+  player.vx = moveX * c.speed;
+  if (moveX !== 0) player.facingRight = moveX > 0;
+
+  // Jump
+  if ((keys['arrowup'] || keys['w'] || keys[' ']) && player.grounded && !player.dodging) {
+    player.vy = c.jumpPower;
+    player.grounded = false;
+  }
+
+  // Gravity
+  player.vy += GRAVITY;
+  player.y += player.vy;
+  player.x += player.vx;
+
+  // Ground collision
+  if (player.y >= GROUND_Y - player.height) {
+    player.y = GROUND_Y - player.height;
+    player.vy = 0;
+    player.grounded = true;
+  }
+
+  // Walls
+  if (player.x < 0) player.x = 0;
+  if (player.x > 800 - player.width) player.x = 800 - player.width;
+
+  // Attack (Z)
+  if (keys['z'] && player.attackCooldown <= 0 && !player.attacking && !player.dodging) {
+    player.attacking = true;
+    player.attackTimer = 15;
+    player.attackCooldown = 20;
+    performAttack();
+  }
+
+  // Special (X)
+  if (keys['x'] && player.specialCooldown <= 0 && !player.dodging) {
+    performSpecial();
+    player.specialCooldown = 90;
+    player.specialIndex = (player.specialIndex + 1) % 3;
+    keys['x'] = false;
+  }
+
+  // Dodge (C)
+  if (keys['c'] && player.dodgeCooldown <= 0 && !player.dodging) {
+    performDodge();
+    keys['c'] = false;
+  }
+
+  // Timers
+  if (player.attackTimer > 0) player.attackTimer--;
+  else player.attacking = false;
+  if (player.attackCooldown > 0) player.attackCooldown--;
+  if (player.specialCooldown > 0) player.specialCooldown--;
+  if (player.dodgeCooldown > 0) player.dodgeCooldown--;
+  if (player.invincible > 0) player.invincible--;
+  if (player.dodging) {
+    player.dodgeTimer--;
+    if (player.dodgeTimer <= 0) player.dodging = false;
+  }
+
+  // Animation
+  player.animTimer++;
+  if (player.animTimer > 8) { player.animTimer = 0; player.animFrame = (player.animFrame + 1) % 4; }
+
+  // Update boss
+  updateBoss();
+
+  // Update projectiles
+  updateProjectiles();
+
+  // Update drones
+  updateDrones();
+
+  // Check boss burn
+  if (boss.burnTimer > 0) {
+    boss.burnTimer--;
+    if (boss.burnTimer % 15 === 0) {
+      boss.hp -= 3;
+      spawnParticles(boss.x + boss.width/2, boss.y + boss.height/2, '#ff4400', 3, 4);
+    }
+  }
+
+  // Check boss slow
+  if (boss.slowTimer > 0) boss.slowTimer--;
+
+  // Shake
+  if (shakeTimer > 0) shakeTimer--;
+
+  // Win/Lose conditions
+  if (boss.hp <= 0) {
+    spawnParticles(boss.x + boss.width/2, boss.y + boss.height/2, boss.color || '#fff', 30, 10);
+    shake(8, 20);
+    stopMusic();
+    lastMusicState = '';
+    if (currentBoss >= 2) {
+      gameState = 'gameWin';
+    } else {
+      gameState = 'victory';
+    }
+  }
+  if (player.hp <= 0) {
+    stopMusic();
+    lastMusicState = '';
+    gameState = 'defeat';
+  }
+
+  updateParticles();
+}
+
+function performAttack() {
+  const c = characters[selectedChar];
+  const attackBox = {
+    x: player.facingRight ? player.x + player.width : player.x - 40,
+    y: player.y + 10,
+    width: 40,
+    height: 30
+  };
+
+  // Kira shoots projectile instead
+  if (selectedChar === 1) {
+    projectiles.push({
+      x: player.facingRight ? player.x + player.width : player.x - 8,
+      y: player.y + player.height / 2 - 4,
+      vx: player.facingRight ? 8 : -8,
+      vy: 0,
+      width: 12, height: 6,
+      damage: 8,
+      color: c.color,
+      life: 60
+    });
+    return;
+  }
+
+  if (rectsOverlap(attackBox, boss)) {
+    let damage = selectedChar === 0 ? 12 : selectedChar === 2 ? 18 : 10;
+    hitBoss(damage);
+  }
+
+  spawnParticles(attackBox.x + 20, attackBox.y + 15, c.color, 5, 6);
+}
+
+function performSpecial() {
+  const c = characters[selectedChar];
+  const moveIndex = player.specialIndex;
+
+  if (selectedChar === 0) { // Vex specials
+    if (moveIndex === 0) { // Slash combo - 3 rapid hits
+      const attackBox = { x: player.facingRight ? player.x + player.width : player.x - 50, y: player.y, width: 50, height: player.height };
+      if (rectsOverlap(attackBox, boss)) hitBoss(25);
+      spawnParticles(attackBox.x + 25, player.y + 24, c.color, 10, 8);
+    } else if (moveIndex === 1) { // Dash strike
+      player.vx = player.facingRight ? 15 : -15;
+      player.invincible = 15;
+      const attackBox = { x: player.x, y: player.y, width: player.width + 40, height: player.height };
+      if (rectsOverlap(attackBox, boss)) hitBoss(20);
+      spawnParticles(player.x, player.y + 24, c.color, 8, 5);
+    } else { // Blade spin
+      const attackBox = { x: player.x - 30, y: player.y - 10, width: player.width + 60, height: player.height + 20 };
+      if (rectsOverlap(attackBox, boss)) hitBoss(30);
+      spawnParticles(player.x + 16, player.y + 24, c.color, 15, 10);
+    }
+  } else if (selectedChar === 1) { // Kira specials
+    if (moveIndex === 0) { // Rapid fire
+      for (let i = 0; i < 5; i++) {
+        projectiles.push({
+          x: player.facingRight ? player.x + player.width : player.x - 8,
+          y: player.y + player.height / 2 - 4 + (i - 2) * 8,
+          vx: player.facingRight ? 10 : -10,
+          vy: (i - 2) * 0.5,
+          width: 8, height: 4, damage: 6, color: c.color, life: 45
+        });
+      }
+    } else if (moveIndex === 1) { // Charged shot
+      projectiles.push({
+        x: player.facingRight ? player.x + player.width : player.x - 20,
+        y: player.y + player.height / 2 - 10,
+        vx: player.facingRight ? 6 : -6,
+        vy: 0,
+        width: 24, height: 20, damage: 30, color: '#ffffff', life: 60
+      });
+    } else { // Grenade toss
+      projectiles.push({
+        x: player.x + player.width / 2,
+        y: player.y,
+        vx: player.facingRight ? 5 : -5,
+        vy: -8,
+        width: 12, height: 12, damage: 35, color: '#ff8800', life: 90, gravity: true, explosive: true
+      });
+    }
+  } else { // Titan specials
+    if (moveIndex === 0) { // Ground slam
+      if (player.grounded) {
+        shake(6, 15);
+        const attackBox = { x: player.x - 60, y: GROUND_Y - 40, width: player.width + 120, height: 40 };
+        if (rectsOverlap(attackBox, boss)) hitBoss(35);
+        spawnParticles(player.x + 20, GROUND_Y - 10, c.color, 20, 12);
+      }
+    } else if (moveIndex === 1) { // Shield bash
+      player.invincible = 20;
+      player.vx = player.facingRight ? 8 : -8;
+      const attackBox = { x: player.facingRight ? player.x + player.width : player.x - 30, y: player.y, width: 50, height: player.height };
+      if (rectsOverlap(attackBox, boss)) { hitBoss(20); boss.stunTimer = 40; }
+      spawnParticles(attackBox.x + 25, player.y + 28, c.color, 8, 6);
+    } else { // Rocket punch
+      projectiles.push({
+        x: player.facingRight ? player.x + player.width : player.x - 20,
+        y: player.y + player.height / 2 - 10,
+        vx: player.facingRight ? 7 : -7,
+        vy: 0,
+        width: 20, height: 16, damage: 28, color: c.color, life: 50
+      });
+    }
+  }
+}
+
+function performDodge() {
+  const c = characters[selectedChar];
+  player.dodging = true;
+  player.dodgeTimer = 20;
+  player.dodgeCooldown = 45;
+  player.invincible = 20;
+
+  if (c.dodgeType === 'dash') {
+    player.vx = player.facingRight ? 10 : -10;
+  } else if (c.dodgeType === 'roll') {
+    player.vx = player.facingRight ? 7 : -7;
+  }
+  // Shield just gives invincibility frames
+}
+
+function hitBoss(damage) {
+  boss.hp -= damage;
+  shake(3, 5);
+  spawnParticles(boss.x + boss.width/2, boss.y + boss.height/2, '#fff', 5, 6);
+
+  // Weapon effects
+  const w = weapons[selectedWeapon];
+  if (w.effect === 'burn') {
+    boss.burnTimer = 60;
+  } else if (w.effect === 'slow') {
+    boss.slowTimer = 90;
+  } else if (w.effect === 'chain') {
+    if (Math.random() < 0.35) {
+      boss.hp -= Math.floor(damage * 0.5);
+      spawnParticles(boss.x + boss.width/2, boss.y + 20, '#ffff00', 8, 8);
+    }
+  } else if (w.effect === 'lifesteal') {
+    player.hp = Math.min(player.maxHp, player.hp + Math.floor(damage * 0.1));
+    spawnParticles(player.x + player.width/2, player.y + player.height/2, '#aa00ff', 4, 4);
+  }
+
+  // Boss phase check (Omega Core)
+  if (currentBoss === 2) {
+    if (boss.hp < boss.maxHp * 0.66 && boss.phase === 1) boss.phase = 2;
+    if (boss.hp < boss.maxHp * 0.33 && boss.phase === 2) boss.phase = 3;
+  }
+}
+
+function updateBoss() {
+  if (boss.stunTimer > 0) { boss.stunTimer--; return; }
+
+  const b = bossTemplates[currentBoss];
+  const speedMult = boss.slowTimer > 0 ? 0.4 : 1;
+
+  boss.animTimer++;
+  if (boss.animTimer > 10) { boss.animTimer = 0; boss.animFrame = (boss.animFrame + 1) % 4; }
+
+  // AI - move toward player
+  if (!boss.attacking && !boss.telegraphing) {
+    const dx = player.x - boss.x;
+    const desiredDist = currentBoss === 1 ? 200 : 150;
+
+    if (Math.abs(dx) > desiredDist + 50) {
+      boss.x += Math.sign(dx) * b.speed * speedMult;
+    } else if (Math.abs(dx) < desiredDist - 30) {
+      boss.x -= Math.sign(dx) * b.speed * speedMult * 0.5;
+    }
+  }
+
+  // Attack cooldown
+  if (boss.attackCooldown > 0) {
+    boss.attackCooldown--;
+    return;
+  }
+
+  // Telegraph then attack
+  if (!boss.telegraphing && !boss.attacking) {
+    boss.telegraphing = true;
+    boss.telegraphTimer = 40;
+    const attacks = b.attacks;
+    // Omega Core phase-based attacks
+    if (currentBoss === 2 && boss.phase >= 2 && Math.random() < 0.3) {
+      boss.currentAttack = 'shield_drones';
+    } else {
+      boss.currentAttack = attacks[Math.floor(Math.random() * Math.min(attacks.length, boss.phase === 3 ? 3 : 2))];
+    }
+  }
+
+  if (boss.telegraphing) {
+    boss.telegraphTimer--;
+    if (boss.telegraphTimer <= 0) {
+      boss.telegraphing = false;
+      boss.attacking = true;
+      boss.attackTimer = 30;
+      executeBossAttack();
+    }
+  }
+
+  if (boss.attacking) {
+    boss.attackTimer--;
+    if (boss.attackTimer <= 0) {
+      boss.attacking = false;
+      let cd = currentBoss === 2 && boss.phase === 3 ? 40 : 70;
+      boss.attackCooldown = cd;
+    }
+  }
+}
+
+function executeBossAttack() {
+  const attack = boss.currentAttack;
+
+  if (attack === 'claw' || attack === 'teleport_strike') {
+    // Melee attack
+    const attackBox = {
+      x: boss.x - 40, y: boss.y + 10,
+      width: boss.width + 80, height: boss.height - 20
+    };
+    if (rectsOverlap(attackBox, player) && player.invincible <= 0) {
+      hitPlayer(15);
+    }
+    spawnParticles(boss.x + boss.width/2, boss.y + boss.height/2, bossTemplates[currentBoss].color, 8, 8);
+
+    if (attack === 'teleport_strike') {
+      // Teleport near player
+      boss.x = player.x + (Math.random() > 0.5 ? 80 : -80 - boss.width);
+      boss.x = Math.max(0, Math.min(800 - boss.width, boss.x));
+    }
+  } else if (attack === 'junk_toss' || attack === 'mind_blast' || attack === 'missile_barrage') {
+    // Projectile attack
+    const count = attack === 'missile_barrage' ? (boss.phase === 3 ? 6 : 4) : (attack === 'mind_blast' ? 2 : 1);
+    for (let i = 0; i < count; i++) {
+      const angle = Math.atan2(player.y - boss.y, player.x - boss.x) + (i - count/2) * 0.2;
+      bossProjectiles.push({
+        x: boss.x + (player.x < boss.x ? -10 : boss.width),
+        y: boss.y + boss.height / 2 + (i - count/2) * 15,
+        vx: Math.cos(angle) * 5,
+        vy: Math.sin(angle) * 5,
+        width: 12, height: 12,
+        damage: 12,
+        color: bossTemplates[currentBoss].color,
+        life: 80
+      });
+    }
+  } else if (attack === 'ground_pound') {
+    shake(8, 15);
+    // Shockwave on ground
+    if (player.grounded && Math.abs(player.x - boss.x) < 200 && player.invincible <= 0) {
+      hitPlayer(20);
+    }
+    spawnParticles(boss.x + boss.width/2, GROUND_Y - 10, '#886633', 20, 15);
+  } else if (attack === 'psychic_wave') {
+    // Area attack
+    const attackBox = { x: boss.x - 100, y: boss.y - 50, width: boss.width + 200, height: boss.height + 100 };
+    if (rectsOverlap(attackBox, player) && player.invincible <= 0) {
+      hitPlayer(18);
+    }
+    spawnParticles(boss.x + boss.width/2, boss.y + boss.height/2, '#9933ff', 25, 15);
+  } else if (attack === 'laser_sweep') {
+    // Horizontal laser
+    bossProjectiles.push({
+      x: 0, y: boss.y + boss.height / 2 - 5,
+      vx: 0, vy: 0,
+      width: 800, height: 10,
+      damage: 22, color: '#ff0000',
+      life: 20, laser: true
+    });
+    shake(4, 10);
+  } else if (attack === 'shield_drones') {
+    // Spawn drones
+    if (drones.length < 4) {
+      for (let i = 0; i < 2; i++) {
+        drones.push({
+          x: boss.x + boss.width/2 + (i === 0 ? -60 : 60),
+          y: boss.y - 40,
+          hp: 20, maxHp: 20,
+          width: 20, height: 20,
+          angle: i * Math.PI,
+          shootTimer: 60 + i * 30
+        });
+      }
+    }
+  }
+}
+
+function hitPlayer(damage) {
+  if (player.invincible > 0) return;
+  player.hp -= damage;
+  player.invincible = 30;
+  shake(4, 8);
+  spawnParticles(player.x + player.width/2, player.y + player.height/2, '#ff0000', 8, 6);
+}
+
+function updateProjectiles() {
+  // Player projectiles
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    if (p.gravity) p.vy += 0.4;
+    p.life--;
+
+    if (rectsOverlap(p, boss)) {
+      hitBoss(p.damage);
+      if (p.explosive) {
+        spawnParticles(p.x, p.y, '#ff8800', 15, 10);
+        shake(5, 8);
+      }
+      projectiles.splice(i, 1);
+      continue;
+    }
+
+    // Grenade hits ground
+    if (p.gravity && p.y > GROUND_Y - p.height) {
+      if (p.explosive) {
+        spawnParticles(p.x, GROUND_Y - 10, '#ff8800', 15, 10);
+        shake(5, 8);
+        const blastBox = { x: p.x - 40, y: GROUND_Y - 50, width: 80, height: 50 };
+        if (rectsOverlap(blastBox, boss)) hitBoss(p.damage);
+      }
+      projectiles.splice(i, 1);
+      continue;
+    }
+
+    if (p.life <= 0 || p.x < -20 || p.x > 820) projectiles.splice(i, 1);
+  }
+
+  // Boss projectiles
+  for (let i = bossProjectiles.length - 1; i >= 0; i--) {
+    const p = bossProjectiles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life--;
+
+    if (!p.laser && rectsOverlap(p, player) && player.invincible <= 0) {
+      hitPlayer(p.damage);
+      bossProjectiles.splice(i, 1);
+      continue;
+    }
+    if (p.laser && player.y + player.height > p.y && player.y < p.y + p.height && player.invincible <= 0) {
+      hitPlayer(p.damage);
+    }
+
+    if (p.life <= 0 || p.x < -20 || p.x > 820) bossProjectiles.splice(i, 1);
+  }
+}
+
+function updateDrones() {
+  for (let i = drones.length - 1; i >= 0; i--) {
+    const d = drones[i];
+    d.angle += 0.03;
+    d.x = boss.x + boss.width/2 + Math.cos(d.angle) * 70;
+    d.y = boss.y - 30 + Math.sin(d.angle) * 30;
+
+    d.shootTimer--;
+    if (d.shootTimer <= 0) {
+      d.shootTimer = 90;
+      const angle = Math.atan2(player.y - d.y, player.x - d.x);
+      bossProjectiles.push({
+        x: d.x, y: d.y, vx: Math.cos(angle) * 4, vy: Math.sin(angle) * 4,
+        width: 8, height: 8, damage: 8, color: '#ff6666', life: 60
+      });
+    }
+
+    // Check if player projectiles hit drone
+    for (let j = projectiles.length - 1; j >= 0; j--) {
+      if (rectsOverlap(projectiles[j], d)) {
+        d.hp -= projectiles[j].damage;
+        projectiles.splice(j, 1);
+        if (d.hp <= 0) {
+          spawnParticles(d.x, d.y, '#ff6666', 10, 6);
+          drones.splice(i, 1);
+        }
+        break;
+      }
+    }
+  }
+}
+
+function drawFight() {
+  const b = bossTemplates[currentBoss];
+
+  // Apply screen shake
+  let offsetX = 0, offsetY = 0;
+  if (shakeTimer > 0) {
+    offsetX = (Math.random() - 0.5) * shakeIntensity;
+    offsetY = (Math.random() - 0.5) * shakeIntensity;
+  }
+  ctx.save();
+  ctx.translate(offsetX, offsetY);
+
+  // Arena background
+  ctx.fillStyle = b.arena.bg;
+  ctx.fillRect(0, 0, 800, 500);
+
+  // Background details
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = b.arena.accent + '33';
+    ctx.fillRect(i * 120 - 40, 200 + Math.sin(i) * 50, 60, GROUND_Y - 200 - Math.sin(i) * 50);
+  }
+
+  // Ground
+  ctx.fillStyle = b.arena.ground;
+  ctx.fillRect(0, GROUND_Y, 800, 100);
+  ctx.fillStyle = b.arena.accent;
+  ctx.fillRect(0, GROUND_Y, 800, 3);
+
+  // Draw boss
+  drawBoss();
+
+  // Draw drones
+  drones.forEach(d => {
+    drawPixelRect(d.x, d.y, d.width, d.height, '#ff4444');
+    drawPixelRect(d.x + 4, d.y + 4, 12, 12, '#ff8888');
+  });
+
+  // Draw player
+  drawPlayer();
+
+  // Draw projectiles
+  projectiles.forEach(p => {
+    drawPixelRect(p.x, p.y, p.width, p.height, p.color);
+  });
+  bossProjectiles.forEach(p => {
+    if (p.laser) {
+      ctx.globalAlpha = p.life / 20;
+      drawPixelRect(p.x, p.y, p.width, p.height, p.color);
+      ctx.globalAlpha = 1;
+    } else {
+      drawPixelRect(p.x, p.y, p.width, p.height, p.color);
+    }
+  });
+
+  // Particles
+  drawParticles();
+
+  // HUD
+  drawHUD();
+
+  ctx.restore();
+}
+
+function drawPlayer() {
+  const c = characters[selectedChar];
+  if (player.invincible > 0 && Math.floor(player.invincible / 3) % 2 === 0) return; // Flash when hit
+
+  ctx.save();
+  if (!player.facingRight) {
+    ctx.translate(player.x + player.width, 0);
+    ctx.scale(-1, 1);
+    ctx.translate(-player.x, 0);
+  }
+
+  drawCharacterSprite(player.x + 4, player.y + 4, selectedChar, 1.5);
+
+  // Weapon glow
+  if (player.attacking) {
+    const w = weapons[selectedWeapon];
+    ctx.globalAlpha = 0.6;
+    drawPixelRect(player.x + player.width, player.y + 10, 20, 8, w.color);
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.restore();
+}
+
+function drawBoss() {
+  const b = bossTemplates[currentBoss];
+
+  // Telegraph warning
+  if (boss.telegraphing) {
+    ctx.globalAlpha = 0.3 + Math.sin(Date.now() / 50) * 0.2;
+    drawPixelRect(boss.x - 5, boss.y - 5, boss.width + 10, boss.height + 10, '#ff0000');
+    ctx.globalAlpha = 1;
+  }
+
+  // Boss body
+  if (currentBoss === 0) { // Scrapjaw
+    drawPixelRect(boss.x, boss.y + 20, boss.width, boss.height - 20, '#664422');
+    drawPixelRect(boss.x + 10, boss.y, boss.width - 20, 30, '#886633');
+    // Eyes
+    drawPixelRect(boss.x + 15, boss.y + 8, 12, 12, '#ff4400');
+    drawPixelRect(boss.x + boss.width - 27, boss.y + 8, 12, 12, '#ff4400');
+    // Jaw
+    drawPixelRect(boss.x + 10, boss.y + 50 + boss.animFrame, boss.width - 20, 15, '#553311');
+    // Claws
+    drawPixelRect(boss.x - 15, boss.y + 40, 15, 30, '#888');
+    drawPixelRect(boss.x + boss.width, boss.y + 40, 15, 30, '#888');
+  } else if (currentBoss === 1) { // Neurovex
+    // Floating body
+    const floatY = Math.sin(Date.now() / 500) * 5;
+    drawPixelRect(boss.x + 10, boss.y + 20 + floatY, boss.width - 20, boss.height - 30, '#6622aa');
+    drawPixelRect(boss.x, boss.y + floatY, boss.width, 30, '#9933ff');
+    // Third eye
+    drawPixelRect(boss.x + boss.width/2 - 8, boss.y + 8 + floatY, 16, 16, '#ff00ff');
+    // Tentacles
+    for (let i = 0; i < 4; i++) {
+      const tx = boss.x + 10 + i * 15;
+      const ty = boss.y + boss.height - 10 + Math.sin(Date.now() / 300 + i) * 5;
+      drawPixelRect(tx, ty + floatY, 6, 20, '#7722bb');
+    }
+  } else { // Omega Core
+    drawPixelRect(boss.x, boss.y + 10, boss.width, boss.height - 10, '#aa2222');
+    drawPixelRect(boss.x + 10, boss.y, boss.width - 20, boss.height, '#cc3333');
+    // Core center
+    const pulse = Math.sin(Date.now() / 200) * 3;
+    drawPixelRect(boss.x + boss.width/2 - 15 - pulse, boss.y + boss.height/2 - 15 - pulse, 30 + pulse*2, 30 + pulse*2, '#ff6600');
+    drawPixelRect(boss.x + boss.width/2 - 8, boss.y + boss.height/2 - 8, 16, 16, '#ffff00');
+    // Phase indicators
+    if (boss.phase >= 2) {
+      drawPixelRect(boss.x + 5, boss.y + 20, 8, 8, '#ffff00');
+      drawPixelRect(boss.x + boss.width - 13, boss.y + 20, 8, 8, '#ffff00');
+    }
+    if (boss.phase >= 3) {
+      drawPixelRect(boss.x + 5, boss.y + boss.height - 28, 8, 8, '#ff0000');
+      drawPixelRect(boss.x + boss.width - 13, boss.y + boss.height - 28, 8, 8, '#ff0000');
+    }
+  }
+
+  // Stun indicator
+  if (boss.stunTimer > 0) {
+    for (let i = 0; i < 3; i++) {
+      const sx = boss.x + boss.width/2 + Math.cos(Date.now()/100 + i * 2) * 25;
+      const sy = boss.y - 10 + Math.sin(Date.now()/100 + i * 2) * 5;
+      drawPixelText('*', sx, sy, '#ffff00', 14);
+    }
+  }
+}
+
+function drawHUD() {
+  const c = characters[selectedChar];
+  const b = bossTemplates[currentBoss];
+
+  // Player HP bar
+  drawPixelRect(20, 20, 200, 6, '#333');
+  const hpPct = Math.max(0, player.hp / player.maxHp);
+  drawPixelRect(20, 20, 200 * hpPct, 6, hpPct > 0.3 ? '#00ff66' : '#ff3333');
+  drawPixelText(`${c.name} HP: ${Math.max(0, Math.ceil(player.hp))}/${player.maxHp}`, 20, 44, '#fff', 12);
+
+  // Weapon indicator
+  const w = weapons[selectedWeapon];
+  drawPixelText(w.name, 20, 60, w.color, 11);
+
+  // Special cooldown
+  if (player.specialCooldown > 0) {
+    drawPixelText(`Special: ${Math.ceil(player.specialCooldown / 60)}s`, 20, 76, '#666', 11);
+  } else {
+    drawPixelText(`Special: ${c.moves[player.specialIndex]} [X]`, 20, 76, '#aaa', 11);
+  }
+
+  // Boss HP bar
+  const bossHpW = 300;
+  const bossHpX = (800 - bossHpW) / 2;
+  drawPixelRect(bossHpX, 20, bossHpW, 8, '#333');
+  const bossHpPct = Math.max(0, boss.hp / boss.maxHp);
+  drawPixelRect(bossHpX, 20, bossHpW * bossHpPct, 8, b.color);
+  drawPixelTextCenter(`${b.name} - ${b.subtitle}`, 46, '#fff', 12);
+
+  // Phase indicator for Omega Core
+  if (currentBoss === 2) {
+    drawPixelTextCenter(`Phase ${boss.phase}/3`, 60, '#ff6666', 11);
+  }
+
+  // Boss status effects
+  let statusY = 56;
+  if (boss.burnTimer > 0) { drawPixelText('BURNING', 600, statusY, '#ff4400', 10); statusY += 12; }
+  if (boss.slowTimer > 0) { drawPixelText('SLOWED', 600, statusY, '#44ccff', 10); statusY += 12; }
+}
+
+// VICTORY / DEFEAT screens
+function drawVictory() {
+  ctx.fillStyle = 'rgba(0,0,0,0.7)';
+  ctx.fillRect(0, 0, 800, 500);
+  drawPixelTextCenter('BOSS DEFEATED!', 200, '#00ff66', 36);
+  drawPixelTextCenter(`${bossTemplates[currentBoss].name} destroyed!`, 250, '#aaa', 16);
+  drawPixelTextCenter('Press Z to continue to next boss', 350, '#fff', 16);
+
+  if (keys['z']) {
+    currentBoss++;
+    gameState = 'weaponSelect';
+    keys['z'] = false;
+  }
+}
+
+function drawDefeat() {
+  ctx.fillStyle = 'rgba(0,0,0,0.7)';
+  ctx.fillRect(0, 0, 800, 500);
+  drawPixelTextCenter('DEFEATED', 200, '#ff3333', 36);
+  drawPixelTextCenter('Press Z to retry', 300, '#fff', 16);
+  drawPixelTextCenter('Press X to change character', 330, '#aaa', 14);
+
+  if (keys['z']) {
+    gameState = 'fight';
+    resetPlayer();
+    resetBoss();
+    keys['z'] = false;
+  }
+  if (keys['x']) {
+    gameState = 'charSelect';
+    keys['x'] = false;
+  }
+}
+
+function drawGameWin() {
+  ctx.fillStyle = '#0a0a1a';
+  ctx.fillRect(0, 0, 800, 500);
+
+  // Firework particles
+  if (Math.random() < 0.1) {
+    spawnParticles(Math.random() * 800, Math.random() * 300,
+      ['#ff0000','#00ff00','#0088ff','#ffff00','#ff00ff'][Math.floor(Math.random()*5)], 15, 8);
+  }
+  drawParticles();
+
+  drawPixelTextCenter('VICTORY!', 150, '#ffcc00', 48);
+  drawPixelTextCenter('You defeated all three bosses!', 210, '#fff', 20);
+  drawPixelTextCenter('The galaxy is saved!', 250, '#aaa', 16);
+  drawPixelTextCenter(`Fighter: ${characters[selectedChar].name}`, 310, characters[selectedChar].color, 14);
+  drawPixelTextCenter(`Weapon: ${weapons[selectedWeapon].name}`, 330, weapons[selectedWeapon].color, 14);
+  drawPixelTextCenter('Press Z to play again', 400, '#fff', 16);
+
+  if (keys['z']) {
+    currentBoss = 0;
+    gameState = 'title';
+    keys['z'] = false;
+  }
+
+  updateParticles();
+}
+
+// GAME LOOP
+function gameLoop() {
+  switch(gameState) {
+    case 'title': updateTitle(); drawTitle(); break;
+    case 'charSelect': updateCharSelect(); drawCharSelect(); break;
+    case 'weaponSelect': updateWeaponSelect(); drawWeaponSelect(); break;
+    case 'fight': updateFight(); drawFight(); break;
+    case 'victory': drawVictory(); updateParticles(); break;
+    case 'defeat': drawDefeat(); break;
+    case 'gameWin': drawGameWin(); break;
+  }
+
+  requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
